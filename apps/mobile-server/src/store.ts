@@ -147,9 +147,10 @@ export async function openMobileStore(options: DatabaseOptions, vapid?: VapidDet
   async function publish(snapshot: ScheduleSnapshot) {
     if (!vapid || !sendWebPush) return;
     const devices = await readMobilePushDevices(db);
-    await publishMobilePush(db, devices, snapshot, (subscription, payload) => {
+    const report = await publishMobilePush(db, devices, snapshot, (subscription, payload) => {
       return webPush.sendNotification(subscription, payload, { vapidDetails: vapid, TTL: 1800, timeout: 5000 });
     });
+    if (report.failed) throw new Error('Some Web Push notifications could not be delivered');
   }
 
   return {

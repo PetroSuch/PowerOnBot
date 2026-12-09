@@ -31,6 +31,8 @@ npm run sync --workspace @poweron/native
 
 ### Android
 
+This project's Android build uses JDK 21–24. The npm install command uses a compatible `JAVA_HOME` or the JDK on `PATH`. For Android Studio, select a compatible Gradle JDK in the IDE settings.
+
 From the repository root, run `npm run run:android` to build, sync, and install the app on a connected phone or emulator. Use `npm run run:android -- --list` to list targets. You can also open the project in Android Studio with `npm run open:android --workspace @poweron/native`.
 
 For native push, put `google-services.json` in `apps/native/android/app/`. Use a Google Play-enabled Android device or emulator to test Firebase delivery.

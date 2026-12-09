@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "build": "node build.cjs",
+    "android": "node run-android.cjs",
     "sync": "cap sync",
     "open:android": "cap open android",
     "open:ios": "cap open ios"

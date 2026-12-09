@@ -400,7 +400,12 @@ test('standalone Telegram starts the PWA publisher once and sends both types of 
       return {
         publisher: {
           count: 1,
-          async publish(snapshot) { mobileSnapshots.push(snapshot.fetchedAt); },
+          async publish(snapshot) {
+            mobileSnapshots.push(snapshot.fetchedAt);
+            return {
+              accepted: 1, unchanged: 0, initialized: 0, inactive: 0, expired: 0, failed: 0, providerStatuses: [],
+            };
+          },
         },
       };
     },
@@ -411,6 +416,7 @@ test('standalone Telegram starts the PWA publisher once and sends both types of 
   assert.equal(loads, 1);
   assert.deepEqual(mobileSnapshots, [startTime, startTime + tenMinutes]);
   assert.equal(bot.alerts.length, 1);
+  assert.ok(bot.logs.some((line) => line.startsWith('[Web Push] scheduled check') && line.includes('accepted=1')));
   assert.deepEqual(bot.exits, []);
 });
 

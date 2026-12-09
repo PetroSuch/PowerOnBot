@@ -59,20 +59,27 @@ test('startup Web Push publisher reads device details once and guards cached del
   const publisher = await loadMobilePushPublisher(db, async (subscription, payload) => {
     const id = Number(subscription.endpoint.split('/').at(-1));
     sent.push(id);
-    assert.match(JSON.parse(payload).notification.body, /1\.1/);
-    if (id === 1 && failFirst) throw new Error('temporary failure');
+    const { notification } = JSON.parse(Buffer.from(payload, 'utf8').toString('utf8'));
+    assert.equal(notification.title, 'PowerOn · Графік відключень');
+    assert.equal(notification.body, 'Графік відключень на сьогодні змінився. Групи 1.1.');
+    if (id === 1 && failFirst) throw Object.assign(new Error('temporary failure'), { statusCode: 503 });
     if (id === 3) throw Object.assign(new Error('expired'), { statusCode: 410 });
   });
   assert.equal(publisher.count, 3);
   assert.equal(webPushOwner('telegram'), 'telegram');
   disabled.add(2);
   const next = snapshot(start + 1000, '11:00');
-  await assert.rejects(publisher.publish(next), /could not be delivered/);
+  assert.deepEqual(await publisher.publish(next), {
+    accepted: 0, unchanged: 0, initialized: 0, inactive: 1, expired: 1, failed: 1, providerStatuses: [503],
+  });
   assert.deepEqual(sent, [1, 3]);
   assert.deepEqual(commits, [3]);
   assert.equal(publisher.count, 1);
   failFirst = false;
-  await Promise.all([publisher.publish(next), publisher.publish(next)]);
+  const [retried, alreadyProcessed] = await Promise.all([publisher.publish(next), publisher.publish(next)]);
+  assert.equal(retried.accepted, 1);
+  assert.equal(retried.failed, 0);
+  assert.equal(alreadyProcessed, undefined);
   assert.deepEqual(sent, [1, 3, 1]);
   assert.deepEqual(commits, [3, 1]);
   assert.equal(loads, 1);

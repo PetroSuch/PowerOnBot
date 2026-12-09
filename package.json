@@ -21,7 +21,7 @@
     "start": "npm run build:shared && npm run start --workspace @poweron/telegram-server",
     "start:mobile-api": "npm run start --workspace @poweron/mobile-server",
     "start:chrome": "npm run build:shared && npm run build --workspace @poweron/mobile-server --workspace @poweron/mobile && npm run start:mobile-api",
-    "run:android": "npm run build:shared && npm run build --workspace @poweron/native && npm exec --workspace @poweron/native -- cap run android",
+    "run:android": "npm run build:shared && npm run build --workspace @poweron/native && npm run android --workspace @poweron/native --",
     "run:android:live": "npm run run:android -- --live-reload --host 127.0.0.1 --port 4203 --forwardPorts 4203:4203",
     "dev": "npm run dev:telegram",
     "dev:telegram": "npm run build:shared && npm run dev --workspace @poweron/telegram-server",

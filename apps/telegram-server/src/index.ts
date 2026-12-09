@@ -370,16 +370,37 @@ async function notifyChat(chatId: string, user: UserState, groups: string[], sna
 
 async function refreshSchedules(trigger: 'scheduled' | 'manual') {
   const result = await scheduleFeed.refresh(trigger);
-  await Promise.all([applySchedule(result), publishMobileSchedule(result), publishNativeSchedule(result)]);
+  await Promise.all([applySchedule(result), publishMobileSchedule(trigger, result), publishNativeSchedule(result)]);
   return result;
 }
 
-async function publishMobileSchedule({ snapshot, error }: ReturnType<typeof scheduleFeed.read>) {
-  if (!mobileWebPush || !snapshot || error) return;
+async function publishMobileSchedule(trigger: 'scheduled' | 'manual', { snapshot, error }: ReturnType<typeof scheduleFeed.read>) {
+  const prefix = `[Web Push] ${trigger} check`;
+  if (!mobileWebPush) {
+    if (trigger === 'manual' && !combinedMode) {
+      console.info(mobileScheduleUrl
+        ? `${prefix}: PWA delivery is handled by the mobile API`
+        : `${prefix}: PWA delivery requires the mobile API or PWA_PUSH_OWNER=telegram`);
+    }
+    return;
+  }
+  if (!snapshot || error) {
+    console.info(`${prefix}: schedule unavailable, skipped delivery`);
+    return;
+  }
   try {
-    await mobileWebPush.publisher.publish(snapshot);
+    const report = await mobileWebPush.publisher.publish(snapshot);
+    const id = new Date(snapshot.fetchedAt).toISOString();
+    if (!report) {
+      console.info(`${prefix} ${id}: snapshot already processed`);
+      return;
+    }
+    const statuses = report.providerStatuses.length ? ` (provider HTTP ${report.providerStatuses.join(', ')})` : '';
+    const summary = `${prefix} ${id}: accepted=${report.accepted} unchanged=${report.unchanged} initialized=${report.initialized} inactive=${report.inactive} expired=${report.expired} failed=${report.failed}${statuses}`;
+    if (report.failed) console.error(summary);
+    else console.info(summary);
   } catch {
-    console.error('[Web Push] Schedule notification failed');
+    console.error(`${prefix}: schedule notification processing failed`);
   }
 }
 

@@ -87,8 +87,15 @@ test('Web Push alerts reflect only selected groups and do not repeat after apply
     tomorrow: day('2026-11-28', { '1.1': 'Newly published' }),
   };
   const next = comparePushSchedule(changed, ['1.1'], initial.baseline);
-  assert.equal(next.alerts.length, 2);
+  assert.deepEqual(next.alerts, [
+    'Графік відключень на сьогодні змінився',
+    'Зявився графік відключень на завтра',
+  ]);
   assert.deepEqual(comparePushSchedule(changed, ['1.1'], next.baseline).alerts, []);
+  const revisedTomorrow = { ...changed, tomorrow: day('2026-11-28', { '1.1': 'Revised' }) };
+  assert.deepEqual(comparePushSchedule(revisedTomorrow, ['1.1'], next.baseline).alerts, [
+    'Графік відключень на завтра змінився',
+  ]);
 });
 
 test('push registrations require a device token, known group and supported HTTPS endpoint', async () => {

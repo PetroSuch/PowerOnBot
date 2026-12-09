@@ -40,6 +40,8 @@ Set `PWA_PUSH_OWNER=telegram` on both the standalone Telegram server and the mob
 
 Telegram loads enabled PWA subscriptions and their groups from Neon once per start. It saves delivery state as needed and skips subscriptions that have been disabled or changed. Restart Telegram to pick up new subscriptions, renewed subscriptions, or edited groups. Leave `PWA_PUSH_OWNER` unset on both services to use the mobile API as the Web Push sender.
 
+When Telegram owns delivery, look for `[Web Push]` in the bot logs. `accepted` counts notifications accepted by the push provider, and `unchanged` counts subscriptions whose schedules did not change. For failed sends, the summary includes the provider's HTTP status when available.
+
 On the phone, select your groups and tap **Увімкнути сповіщення** in **Сповіщення**. Allow the browser or system permission prompt. When a push arrives, tap it to open the schedule that triggered it.
 
 ## Hosting

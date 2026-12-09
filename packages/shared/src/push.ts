@@ -17,10 +17,13 @@ export function comparePushSchedule(snapshot: ScheduleSnapshot, groups: string[]
     current.date !== old.date || groups.some((group) => current.groups[group] !== old.groups[group]);
   const changes: { day: 'today' | 'tomorrow'; date: string; title: string }[] = [];
   if (today && previous.today && changed(today, previous.today)) {
-    changes.push({ day: 'today', date: today.date, title: 'Оновився графік на сьогодні' });
+    changes.push({ day: 'today', date: today.date, title: 'Графік відключень на сьогодні змінився' });
   }
   if (tomorrow && (!previous.tomorrow || changed(tomorrow, previous.tomorrow))) {
-    changes.push({ day: 'tomorrow', date: tomorrow.date, title: 'Оновився графік на завтра' });
+    const title = previous.tomorrow?.date === tomorrow.date
+      ? 'Графік відключень на завтра змінився'
+      : 'Зявився графік відключень на завтра';
+    changes.push({ day: 'tomorrow', date: tomorrow.date, title });
   }
   return {
     baseline: { today: today ?? previous.today, tomorrow: tomorrow ?? previous.tomorrow },

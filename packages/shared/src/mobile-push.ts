@@ -5,6 +5,8 @@ import { comparePushSchedule, type Baseline, type PushSubscription } from './pus
 export type SendWebPush = (subscription: PushSubscription, payload: string) => Promise<unknown>;
 export type VapidDetails = { subject: string; publicKey: string; privateKey: string };
 
+type DeliveryOutcome = 'accepted' | 'unchanged' | 'initialized' | 'inactive' | 'expired';
+
 type Device = {
   device_key: Buffer;
   subscription: PushSubscription;
@@ -33,10 +35,10 @@ export async function readMobilePushDevices(db: Pick<Pool, 'query'>): Promise<De
 export async function publishMobilePush(
   db: Pick<Pool, 'connect'>, devices: Device[], snapshot: ScheduleSnapshot, send: SendWebPush,
 ) {
-  async function deliver(device: Device) {
-    if (device.inactive) return;
+  async function deliver(device: Device): Promise<DeliveryOutcome> {
+    if (device.inactive) return 'inactive';
     const { baseline, changes } = comparePushSchedule(snapshot, device.groups, device.baseline);
-    if (!changes.length && (device.baseline.today || !baseline.today)) return;
+    if (!changes.length && (device.baseline.today || !baseline.today)) return 'unchanged';
 
     const client = await db.connect();
     try {
@@ -47,8 +49,8 @@ export async function publishMobilePush(
         WHERE device_key = $2 AND revision = $3 AND enabled
           AND subscription = $4 AND baseline = $5
       `, [baseline, device.device_key, device.revision, device.subscription, device.baseline]);
-      let inactive = update.rowCount !== 1;
-      if (!inactive && changes.length) {
+      let outcome: DeliveryOutcome = update.rowCount === 1 ? 'initialized' : 'inactive';
+      if (outcome === 'initialized' && changes.length) {
         const body = changes.map(({ title }) => title).join('. ');
         const url = '/?schedule=' + encodeURIComponent(changes[0].date);
         try {
@@ -60,16 +62,18 @@ export async function publishMobilePush(
               data: { onActionClick: { default: { operation: 'navigateLastFocusedOrOpen', url } } },
             },
           }));
+          outcome = 'accepted';
         } catch (error) {
           const { statusCode } = error as { statusCode?: number };
           if (statusCode !== 404 && statusCode !== 410) throw error;
           await client.query('DELETE FROM mobile_push_subscriptions WHERE device_key = $1', [device.device_key]);
-          inactive = true;
+          outcome = 'expired';
         }
       }
       await client.query('COMMIT');
-      device.inactive = inactive;
+      device.inactive = outcome === 'inactive' || outcome === 'expired';
       device.baseline = baseline;
+      return outcome;
     } catch (error) {
       await client.query('ROLLBACK').catch(() => {});
       throw error;
@@ -78,12 +82,23 @@ export async function publishMobilePush(
     }
   }
 
-  let failed = false;
+  const report = { accepted: 0, unchanged: 0, initialized: 0, inactive: 0, expired: 0, failed: 0 };
+  const providerStatuses = new Set<number>();
   for (let index = 0; index < devices.length; index += 10) {
     const batch = await Promise.allSettled(devices.slice(index, index + 10).map(deliver));
-    failed ||= batch.some((result) => result.status === 'rejected');
+    for (const result of batch) {
+      if (result.status === 'fulfilled') {
+        report[result.value]++;
+      } else {
+        report.failed++;
+        const status = (result.reason as { statusCode?: unknown } | undefined)?.statusCode;
+        if (typeof status === 'number' && Number.isInteger(status) && status >= 400 && status <= 599) {
+          providerStatuses.add(status);
+        }
+      }
+    }
   }
-  if (failed) throw new Error('Some Web Push notifications could not be delivered');
+  return { ...report, providerStatuses: [...providerStatuses].sort((a, b) => a - b) };
 }
 
 export async function loadMobilePushPublisher(db: Pick<Pool, 'query' | 'connect'>, send: SendWebPush) {
@@ -94,10 +109,11 @@ export async function loadMobilePushPublisher(db: Pick<Pool, 'query' | 'connect'
   function publish(snapshot: ScheduleSnapshot) {
     const work = delivery.then(async () => {
       if (snapshot.fetchedAt <= lastPublished) return;
-      await publishMobilePush(db, devices, snapshot, send);
-      lastPublished = snapshot.fetchedAt;
+      const report = await publishMobilePush(db, devices, snapshot, send);
+      if (!report.failed) lastPublished = snapshot.fetchedAt;
+      return report;
     });
-    delivery = work.catch(() => {});
+    delivery = work.then(() => {}, () => {});
     return work;
   }
 
