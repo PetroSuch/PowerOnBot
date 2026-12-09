@@ -69,7 +69,7 @@ test('mobile API keeps device preferences private and separate from push subscri
   assert.equal((await request('/api/auth/sign-in/social', 'POST', undefined, {})).status, 404);
 });
 
-test('Telegram schedule requests reach the PWA publisher and share its delivery queue', async (t) => {
+test('a viewer refresh returns the latest schedule while bot checks handle Web Push', async (t) => {
   // Keep the fixture's cooldown in the past for the bot while controlling time in the mobile API.
   const day = new Date();
   day.setUTCDate(day.getUTCDate() - 2);
@@ -98,12 +98,15 @@ test('Telegram schedule requests reach the PWA publisher and share its delivery 
     },
   });
   const server = createServer(createMobileHandler('.', {
-    read: schedule.read, refresh: () => schedule.refresh('manual'),
+    read: schedule.read,
+    refresh: () => schedule.refresh('manual'),
+    refreshForViewer: schedule.refreshForViewer,
   }, {}));
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => server.close());
-  const bot = createRemoteScheduleFeed('http://127.0.0.1:' + server.address().port);
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const bot = createRemoteScheduleFeed(origin);
 
   await bot.refresh();
   await schedule.waitForDelivery();
@@ -118,6 +121,16 @@ test('Telegram schedule requests reach the PWA publisher and share its delivery 
 
   now += REFRESH_INTERVAL_MS;
   groups = { ...groups, '1.1': '11:00' };
+  const view = await fetch(origin + '/api/schedule/view', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+  });
+  assert.equal(view.status, 200);
+  assert.equal((await view.json()).snapshot.today.groups['1.1'], '11:00');
+  await schedule.waitForDelivery();
+  assert.deepEqual(published, [start, start + REFRESH_INTERVAL_MS]);
+  assert.deepEqual(webAlerts, []);
+  assert.equal(upstreamRequests, 3);
+
   await Promise.all([bot.refresh(), schedule.refresh('scheduled')]);
   await bot.refresh();
   await schedule.waitForDelivery();

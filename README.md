@@ -89,6 +89,7 @@ You can also supply `BOT_TOKEN` through your shell, which takes precedence over 
 | --- | --- |
 | `BOT_TOKEN` | Required Telegram bot token from BotFather. |
 | `TELEGRAM_SCHEDULE_URL` | Optional mobile backend origin for using its shared schedule cache. |
+| `PWA_PUSH_OWNER` | Set to `telegram` on both servers to load PWA subscriptions once at bot startup and send Web Push from Telegram. Defaults to `mobile`. |
 | `CHECK_EVERY_MS` | Fixed check interval in milliseconds, for example `300000` for five minutes. |
 | `CHECK_EVERY_MIN_MS`, `CHECK_EVERY_MAX_MS` | Random interval bounds in milliseconds. Defaults to `900000` and `1200000` (15 and 20 minutes). |
 | `LOE_MENU_TYPE` | Lvivoblenergo menu type. Defaults to `photo-grafic`. |

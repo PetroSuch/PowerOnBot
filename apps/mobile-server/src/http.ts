@@ -7,7 +7,11 @@ import { parsePushSubscription } from '@poweron/shared/push';
 import { parseDeviceUpdate, type MobileStore } from './store';
 import type { NativeStore } from './native-store';
 
-type Schedule = { read(): ScheduleResponse; refresh(): Promise<ScheduleResponse> };
+type Schedule = {
+  read(): ScheduleResponse;
+  refresh(): Promise<ScheduleResponse>;
+  refreshForViewer(): Promise<ScheduleResponse>;
+};
 type Devices = Pick<MobileStore, 'getDevice' | 'saveDevice' | 'subscribe' | 'unsubscribe' | 'publicKey'>;
 type Native = { store: NativeStore; pushSecret?: string };
 const nativeOrigins = new Set(['capacitor://localhost', 'https://localhost']);
@@ -62,8 +66,9 @@ export function createMobileHandler(directory: string, schedule: Schedule, devic
         }
       }
       if (pathname === '/api/schedule' && method === 'GET') return json(res, 200, schedule.read());
-      if (pathname === '/api/schedule/refresh' && method === 'POST') {
+      if ((pathname === '/api/schedule/refresh' || pathname === '/api/schedule/view') && method === 'POST') {
         if (!await readJson(req)) return json(res, 400, { error: 'Expected JSON' });
+        if (pathname === '/api/schedule/view') return json(res, 200, await schedule.refreshForViewer());
         return json(res, 200, await schedule.refresh());
       }
       if (pathname === '/api/push/config' && method === 'GET') return json(res, 200, { publicKey: devices.publicKey });

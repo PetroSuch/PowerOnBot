@@ -62,6 +62,7 @@ function createBot(users, initialFile = JSON.stringify({ users }), openDatabase,
       if (name === 'telegraf') return { Telegraf: MockTelegraf };
       if (name === './pwa') return require('../dist/pwa.js');
       if (name === './accounts') return { openConfiguredAccounts: async () => accounts };
+      if (name === './mobile-push') return { openTelegramMobilePush: options.openMobilePush };
       if (name === './telegram-state') {
         return { openTelegramState: openDatabase, openScheduleStore: options.openScheduleStore };
       }
@@ -385,6 +386,31 @@ test('standalone Telegram uses the JSON file even when PostgreSQL is configured'
   await bot.runScheduledPass();
   assert.match(bot.logs[0], /chat records from .*label-state\.json/);
   assert.ok(bot.saved.users[1].lastLoeWatchedText);
+  assert.deepEqual(bot.exits, []);
+});
+
+test('standalone Telegram starts the PWA publisher once and sends both types of alerts', async () => {
+  let loads = 0;
+  const mobileSnapshots = [];
+  const bot = createBot({ 1: watching() }, undefined, undefined, undefined, {
+    argv: [],
+    env: { PWA_PUSH_OWNER: 'telegram' },
+    async openMobilePush() {
+      loads++;
+      return {
+        publisher: {
+          count: 1,
+          async publish(snapshot) { mobileSnapshots.push(snapshot.fetchedAt); },
+        },
+      };
+    },
+  });
+  await bot.runScheduledPass();
+  bot.advance(tenMinutes);
+  await bot.runScheduledPass();
+  assert.equal(loads, 1);
+  assert.deepEqual(mobileSnapshots, [startTime, startTime + tenMinutes]);
+  assert.equal(bot.alerts.length, 1);
   assert.deepEqual(bot.exits, []);
 });
 

@@ -47,7 +47,7 @@ async function main() {
 
     const webDirectory = path.join(root, 'apps', 'web', 'dist', 'browser');
     const server = createServer(createMobileHandler(directory,
-      { read: schedule.read, refresh: () => schedule.refresh('manual') },
+      { read: schedule.read, refresh: () => schedule.refresh('manual'), refreshForViewer: schedule.refreshForViewer },
       store, webDirectory, { store: native, pushSecret: NATIVE_PUSH_SECRET },
     ));
     await new Promise<void>((resolve, reject) => {

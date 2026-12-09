@@ -18,7 +18,6 @@ const calendar = new Intl.DateTimeFormat('sv-SE', {
 type View = 'schedule' | 'groups' | 'notifications' | 'profile';
 
 function savedSchedule(): ScheduleResponse | null {
-  if (!nativePlatform) return null;
   try {
     const value = JSON.parse(localStorage.getItem(scheduleKey) ?? 'null') as ScheduleResponse | null;
     return typeof value?.snapshot?.fetchedAt === 'number' ? value : null;
@@ -112,6 +111,19 @@ export class App {
 
   constructor() {
     const timer = setInterval(() => this.clock.set(Date.now()), 1000);
+    const refreshOnReturn = () => {
+      if (document.visibilityState === 'visible') {
+        this.clock.set(Date.now());
+        void this.load(true);
+      }
+    };
+    const refreshAfterRestore = (event: PageTransitionEvent) => {
+      if (event.persisted) refreshOnReturn();
+    };
+    if (!nativePlatform) {
+      document.addEventListener('visibilitychange', refreshOnReturn);
+      window.addEventListener('pageshow', refreshAfterRestore);
+    }
     const stopListening = nativePlatform?.listen({
       opened: (date) => {
         this.selectedDay.set(scheduleTab(date));
@@ -129,9 +141,13 @@ export class App {
     });
     inject(DestroyRef).onDestroy(() => {
       clearInterval(timer);
+      if (!nativePlatform) {
+        document.removeEventListener('visibilitychange', refreshOnReturn);
+        window.removeEventListener('pageshow', refreshAfterRestore);
+      }
       stopListening?.();
     });
-    void this.load();
+    void this.load(!nativePlatform);
     this.changingPush.set(true);
     void this.loadDevice()
       .catch(() => this.profileMessage.set('???????????? ???????? ????????? ??????????.'))
@@ -228,13 +244,22 @@ export class App {
     this.loading.set(true);
     this.scheduleError.set('');
     try {
-      const response = await this.request(refresh ? '/api/schedule/refresh' : '/api/schedule', refresh
-        ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }
-        : undefined);
+      const refreshPath = nativePlatform ? '/api/schedule/refresh' : '/api/schedule/view';
+      let response = refresh
+        ? await this.request(refreshPath, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+        }).catch((error: unknown) => {
+          if (nativePlatform) throw error;
+          return this.request('/api/schedule');
+        })
+        : await this.request('/api/schedule');
+      if (refresh && !nativePlatform && response.status === 404) response = await this.request('/api/schedule');
       if (!response.ok) throw new Error('Schedule request failed');
       const data = await response.json() as ScheduleResponse;
-      if (!nativePlatform || data.snapshot || !this.response()?.snapshot) this.response.set(data);
-      if (nativePlatform && data.snapshot) {
+      const current = this.response()?.snapshot;
+      if (current && (!data.snapshot || data.snapshot.fetchedAt < current.fetchedAt)) return;
+      this.response.set(data);
+      if (data.snapshot) {
         try { localStorage.setItem(scheduleKey, JSON.stringify(data)); } catch { /* Keep showing the live schedule. */ }
       }
     } catch {

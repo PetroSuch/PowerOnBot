@@ -8,7 +8,8 @@
     ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
     "./schedule": { "types": "./dist/schedule.d.ts", "default": "./dist/schedule.js" },
     "./schedule-store": { "types": "./dist/schedule-store.d.ts", "default": "./dist/schedule-store.js" },
-    "./push": { "types": "./dist/push.d.ts", "default": "./dist/push.js" }
+    "./push": { "types": "./dist/push.d.ts", "default": "./dist/push.js" },
+    "./mobile-push": { "types": "./dist/mobile-push.d.ts", "default": "./dist/mobile-push.js" }
   },
   "scripts": {
     "build": "tsc -p tsconfig.json"

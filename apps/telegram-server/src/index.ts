@@ -14,6 +14,8 @@ import {
 } from './schedule';
 import { startPwaServer } from './pwa';
 import { openScheduleStore, openTelegramState } from './telegram-state';
+import { webPushOwner } from '@poweron/shared/mobile-push';
+import { openTelegramMobilePush } from './mobile-push';
 import { openConfiguredAccounts, type Accounts } from './accounts';
 
 type IsoDateString = string;
@@ -259,6 +261,7 @@ const scheduleFeed = mobileScheduleUrl
   : localScheduleFeed;
 let lastAppliedSnapshot: ScheduleSnapshot | undefined;
 let pwaServer: Awaited<ReturnType<typeof startPwaServer>> | undefined;
+let mobileWebPush: Awaited<ReturnType<typeof openTelegramMobilePush>> | undefined;
 let accounts: Accounts | undefined;
 
 async function chatGroups(chatId: string): Promise<string[]> {
@@ -367,9 +370,17 @@ async function notifyChat(chatId: string, user: UserState, groups: string[], sna
 
 async function refreshSchedules(trigger: 'scheduled' | 'manual') {
   const result = await scheduleFeed.refresh(trigger);
-  // Always give native delivery a chance to retry, even when Telegram already handled this snapshot.
-  await Promise.all([applySchedule(result), publishNativeSchedule(result)]);
+  await Promise.all([applySchedule(result), publishMobileSchedule(result), publishNativeSchedule(result)]);
   return result;
+}
+
+async function publishMobileSchedule({ snapshot, error }: ReturnType<typeof scheduleFeed.read>) {
+  if (!mobileWebPush || !snapshot || error) return;
+  try {
+    await mobileWebPush.publisher.publish(snapshot);
+  } catch {
+    console.error('[Web Push] Schedule notification failed');
+  }
 }
 
 async function publishNativeSchedule({ snapshot, error }: ReturnType<typeof scheduleFeed.read>) {
@@ -480,7 +491,7 @@ async function checkCommand(ctx: ChatContext): Promise<void> {
 async function checkAllWatchingChats(): Promise<void> {
   const chatCount = Object.values(state.users).filter((user) => user.watching && (accounts || user.groups?.length)).length;
   // The shared API can have browser subscribers even when Telegram has no watched chats.
-  if (!chatCount && !pwaServer && !mobileScheduleUrl) return;
+  if (!chatCount && !pwaServer && !mobileScheduleUrl && !mobileWebPush?.publisher.count) return;
   console.info(`[LOE] Scheduled check for ${chatCount} subscribed chats`);
   await refreshSchedules('scheduled');
 }
@@ -767,6 +778,11 @@ async function main() {
   const savedSchedule = await scheduleStore?.readSchedule();
   if (savedSchedule) localScheduleFeed.restore(savedSchedule.snapshot, savedSchedule.nextFetchAt);
 
+  if (!combinedMode && webPushOwner(process.env.PWA_PUSH_OWNER) === 'telegram') {
+    mobileWebPush = await openTelegramMobilePush();
+    console.info(`[Web Push] Loaded ${mobileWebPush.publisher.count} PWA subscriptions from PostgreSQL`);
+  }
+
   if (combinedMode && process.env.PWA_PORT) {
     const scheduleResponse = (result: ReturnType<typeof scheduleFeed.read>): ScheduleResponse => ({
       snapshot: result.snapshot,
@@ -775,6 +791,7 @@ async function main() {
     });
     pwaServer = await startPwaServer(path.join(REPO_ROOT, 'apps', 'mobile', 'dist', 'browser'), {
       read: () => scheduleResponse(scheduleFeed.read()),
+      refreshForViewer: async () => scheduleResponse(await scheduleFeed.refresh('manual')),
       refresh: async () => {
         const result = await scheduleFeed.refresh('manual');
         void applySchedule(result).catch(() => console.error('[PWA] Notification processing failed'));
@@ -879,6 +896,7 @@ main().catch((err) => {
 
 process.once('SIGINT', () => {
   pwaServer?.close();
+  void mobileWebPush?.close().catch(() => console.error('[Web Push] PostgreSQL shutdown failed'));
   void accounts?.close().catch(() => console.error('[Accounts] PostgreSQL shutdown failed'));
   void (scheduleStore ?? telegramStateStore)?.close().catch(() => console.error('[State] PostgreSQL shutdown failed'));
   try {
@@ -889,6 +907,7 @@ process.once('SIGINT', () => {
 });
 process.once('SIGTERM', () => {
   pwaServer?.close();
+  void mobileWebPush?.close().catch(() => console.error('[Web Push] PostgreSQL shutdown failed'));
   void accounts?.close().catch(() => console.error('[Accounts] PostgreSQL shutdown failed'));
   void (scheduleStore ?? telegramStateStore)?.close().catch(() => console.error('[State] PostgreSQL shutdown failed'));
   try {

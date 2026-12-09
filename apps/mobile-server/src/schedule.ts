@@ -14,6 +14,11 @@ export function createMobileSchedule(
   let lastQueued = 0;
   let delivery = Promise.resolve();
 
+  async function refreshForViewer() {
+    await feed.refresh('manual');
+    return read();
+  }
+
   async function refresh(trigger: 'manual' | 'scheduled') {
     await feed.refresh(trigger);
     const response = read();
@@ -31,5 +36,5 @@ export function createMobileSchedule(
     return response;
   }
 
-  return { read, refresh, waitForDelivery: () => delivery };
+  return { read, refresh, refreshForViewer, waitForDelivery: () => delivery };
 }

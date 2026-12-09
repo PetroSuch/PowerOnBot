@@ -8,6 +8,7 @@ import { parseAccountGroups, type Accounts } from './accounts';
 type ScheduleSource = {
   read: () => ScheduleResponse;
   refresh: () => Promise<ScheduleResponse>;
+  refreshForViewer: () => Promise<ScheduleResponse>;
 };
 
 type SiteOptions = {
@@ -102,11 +103,11 @@ export function createPwaHandler(directory: string, schedule: ScheduleSource, pu
         }
       }
       if (pathname === '/api/schedule' && req.method === 'GET') return json(res, 200, schedule.read());
-      if (pathname === '/api/schedule/refresh' && req.method === 'POST') {
+      if ((pathname === '/api/schedule/refresh' || pathname === '/api/schedule/view') && req.method === 'POST') {
         if (req.headers['content-type']?.split(';')[0] !== 'application/json') {
           return json(res, 415, { error: 'Expected JSON' });
         }
-        return json(res, 200, await schedule.refresh());
+        return json(res, 200, await (pathname === '/api/schedule/view' ? schedule.refreshForViewer() : schedule.refresh()));
       }
       if (pathname === '/api/push/config' && req.method === 'GET') {
         return json(res, 200, { publicKey: push?.publicKey ?? null });

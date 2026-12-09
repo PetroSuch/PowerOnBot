@@ -2,11 +2,11 @@
 import type { Pool, PoolClient } from 'pg';
 import webPush from 'web-push';
 import { POSSIBLE_GROUPS, type MobileDevice, type ScheduleSnapshot } from '@poweron/shared';
-import { comparePushSchedule, type Baseline, type PushSubscription } from '@poweron/shared/push';
+import { comparePushSchedule, type PushSubscription } from '@poweron/shared/push';
+import { publishMobilePush, readMobilePushDevices, webPushOwner, type VapidDetails } from '@poweron/shared/mobile-push';
 import { openStatePool, scheduleSchema, scheduleStore, type DatabaseOptions } from '@poweron/shared/schedule-store';
 
 type DeviceUpdate = Pick<MobileDevice, 'name' | 'groups'>;
-type PushConfig = { subject: string; publicKey: string; privateKey: string };
 
 const deviceSchema = `
   CREATE TABLE IF NOT EXISTS mobile_devices (
@@ -78,7 +78,8 @@ async function transaction<T>(db: Pool, run: (client: PoolClient) => Promise<T>)
   }
 }
 
-export async function openMobileStore(options: DatabaseOptions, vapid?: PushConfig) {
+export async function openMobileStore(options: DatabaseOptions, vapid?: VapidDetails) {
+  const sendWebPush = webPushOwner(process.env.PWA_PUSH_OWNER) === 'mobile';
   if (vapid) webPush.setVapidDetails(vapid.subject, vapid.publicKey, vapid.privateKey);
   const db = await openStatePool(options, `${scheduleSchema};${deviceSchema};`);
   const schedule = scheduleStore(db);
@@ -144,44 +145,11 @@ export async function openMobileStore(options: DatabaseOptions, vapid?: PushConf
   }
 
   async function publish(snapshot: ScheduleSnapshot) {
-    if (!vapid) return;
-    const { rows } = await db.query<{
-      device_key: Buffer; subscription: PushSubscription; baseline: Baseline; groups: string[]; revision: string;
-    }>(`
-      SELECT p.device_key, p.subscription, p.baseline, p.revision, ${selectGroups} AS groups
-      FROM mobile_push_subscriptions p JOIN mobile_devices d USING (device_key) WHERE p.enabled
-    `);
-    for (let index = 0; index < rows.length; index += 10) {
-      await Promise.all(rows.slice(index, index + 10).map(async (device) => {
-        const { baseline, changes } = comparePushSchedule(snapshot, device.groups, device.baseline);
-        if (!changes.length && (device.baseline.today || !baseline.today)) return;
-        if (changes.length) {
-          try {
-            const alerts = changes.map(({ title }) => title);
-            const scheduleUrl = '/?schedule=' + encodeURIComponent(changes[0].date);
-            await webPush.sendNotification(device.subscription, JSON.stringify({
-              notification: {
-                title: 'PowerOn · Графік відключень',
-                body: `${alerts.join('. ')}. Групи ${device.groups.join(', ')}.`,
-                icon: '/icons/icon-192.png',
-                data: { onActionClick: { default: { operation: 'navigateLastFocusedOrOpen', url: scheduleUrl } } },
-              },
-            }), { vapidDetails: vapid, TTL: 1800, timeout: 5000 });
-          } catch (error) {
-            const status = (error as { statusCode?: number }).statusCode;
-            if (status === 404 || status === 410) {
-              await db.query('DELETE FROM mobile_push_subscriptions WHERE device_key = $1 AND revision = $2',
-                [device.device_key, device.revision]);
-            } else {
-              console.error('[Mobile] Push delivery failed', status ?? '');
-            }
-            return;
-          }
-        }
-        await db.query('UPDATE mobile_push_subscriptions SET baseline = $1 WHERE device_key = $2 AND revision = $3',
-          [baseline, device.device_key, device.revision]);
-      }));
-    }
+    if (!vapid || !sendWebPush) return;
+    const devices = await readMobilePushDevices(db);
+    await publishMobilePush(db, devices, snapshot, (subscription, payload) => {
+      return webPush.sendNotification(subscription, payload, { vapidDetails: vapid, TTL: 1800, timeout: 5000 });
+    });
   }
 
   return {

@@ -2,6 +2,8 @@
 
 The app displays today's and tomorrow's schedules and can show the last cached schedule offline. The mobile API saves group preferences and an optional display name per installation. The same profile keeps its preferences when notifications are disabled.
 
+Opening or returning to the PWA refreshes the schedule for that screen, subject to the shared 10-minute upstream cooldown. The **Оновити** button uses the same refresh. Scheduled checks and Telegram checks handle notification delivery.
+
 ## Run locally
 
 Run this command from the repository root.
@@ -31,6 +33,12 @@ The server creates `mobile_devices`, `mobile_device_groups`, and `mobile_push_su
 Set `TELEGRAM_SCHEDULE_URL` in the standalone Telegram bot environment to the mobile API origin. Locally this is `http://127.0.0.1:8080`. On separate hosts, use the mobile API's HTTPS origin. Run the bot and the mobile API as separate processes.
 
 Scheduled bot checks and `/check` use the shared schedule API. The mobile backend sends Web Push through the VAPID keys above when a check finds a change for a subscribed group. Scheduled checks also run when only PWA users are subscribed. The mobile API can continue checking schedules on its own when Telegram is offline.
+
+### Send Web Push from the Telegram process
+
+Set `PWA_PUSH_OWNER=telegram` on both the standalone Telegram server and the mobile API. Set the same `DATABASE_URL` and VAPID keys on both services. Start the mobile API first so it can create the subscription tables, then start or restart Telegram. The mobile API serves profiles and registers browser subscriptions. Telegram sends both Telegram messages and PWA Web Push while checking schedules.
+
+Telegram loads enabled PWA subscriptions and their groups from Neon once per start. It saves delivery state as needed and skips subscriptions that have been disabled or changed. Restart Telegram to pick up new subscriptions, renewed subscriptions, or edited groups. Leave `PWA_PUSH_OWNER` unset on both services to use the mobile API as the Web Push sender.
 
 On the phone, select your groups and tap **Увімкнути сповіщення** in **Сповіщення**. Allow the browser or system permission prompt. When a push arrives, tap it to open the schedule that triggered it.
 

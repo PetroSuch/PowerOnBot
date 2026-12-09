@@ -35,14 +35,20 @@ async function send(handler, url, method = 'GET', body, headers = {}) {
 
 test('PWA reads the existing cache and manual refresh shares an upstream fetch with the bot', async () => {
   let calls = 0;
+  let publishingChecks = 0;
   const feed = createScheduleFeed(async () => { calls++; return snapshot; }, () => now, () => {});
   const result = () => ({ snapshot: feed.read().snapshot, nextFetchAt: feed.nextFetchAt(), refreshFailed: false });
   const handler = createPwaHandler(path.resolve('unused'), {
     read: result,
-    refresh: async () => { await feed.refresh('manual'); return result(); },
+    refresh: async () => { publishingChecks++; await feed.refresh('manual'); return result(); },
+    refreshForViewer: async () => { await feed.refresh('manual'); return result(); },
   });
   assert.equal((await send(handler, '/api/schedule')).body.snapshot, undefined);
   assert.equal(calls, 0);
+  const view = await send(handler, '/api/schedule/view', 'POST', {}, { 'content-type': 'application/json' });
+  assert.equal(view.status, 200);
+  assert.deepEqual(view.body.snapshot, snapshot);
+  assert.equal(publishingChecks, 0);
   const [response] = await Promise.all([
     send(handler, '/api/schedule/refresh', 'POST', {}, { 'content-type': 'application/json' }),
     feed.refresh('scheduled'),
@@ -50,6 +56,7 @@ test('PWA reads the existing cache and manual refresh shares an upstream fetch w
   assert.equal(response.status, 200);
   assert.deepEqual(response.body.snapshot, snapshot);
   assert.equal(calls, 1);
+  assert.equal(publishingChecks, 1);
   assert.deepEqual((await send(handler, '/api/schedule')).body, response.body);
 });
 
