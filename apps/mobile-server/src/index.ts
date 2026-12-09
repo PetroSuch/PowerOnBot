@@ -1,9 +1,9 @@
 ﻿import { createServer } from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { ScheduleResponse } from '@poweron/shared';
 import { createScheduleFeed } from '@poweron/shared/schedule';
 import { createMobileHandler } from './http';
+import { createMobileSchedule } from './schedule';
 import { openMobileStore } from './store';
 import { openNativeStore } from './native-store';
 import { createNativePush } from './native-push';
@@ -43,45 +43,24 @@ async function main() {
     const feed = createScheduleFeed();
     const saved = await store.readSchedule();
     if (saved) feed.restore(saved.snapshot, saved.nextFetchAt);
-    const read = (): ScheduleResponse => {
-      const { snapshot, error } = feed.read();
-      return { snapshot, refreshFailed: !!error, nextFetchAt: feed.nextFetchAt() };
-    };
-
-    let lastProcessed = 0;
-    let delivery = Promise.resolve();
-    async function refresh(trigger: 'manual' | 'scheduled') {
-      await feed.refresh(trigger);
-      const response = read();
-      const snapshot = response.snapshot;
-      if (!response.refreshFailed && snapshot && snapshot.fetchedAt > lastProcessed) {
-        lastProcessed = snapshot.fetchedAt;
-        delivery = delivery.then(async () => {
-          await store.saveSchedule(snapshot, response.nextFetchAt);
-          await store.publish(snapshot);
-        }).catch(() => {
-          if (lastProcessed === snapshot.fetchedAt) lastProcessed = 0;
-          console.error('[Mobile] Schedule persistence or delivery failed');
-        });
-      }
-      return response;
-    }
+    const schedule = createMobileSchedule(feed, store);
 
     const webDirectory = path.join(root, 'apps', 'web', 'dist', 'browser');
-    const server = createServer(createMobileHandler(directory, { read, refresh: () => refresh('manual') }, store, webDirectory, {
-      store: native, pushSecret: NATIVE_PUSH_SECRET,
-    }));
+    const server = createServer(createMobileHandler(directory,
+      { read: schedule.read, refresh: () => schedule.refresh('manual') },
+      store, webDirectory, { store: native, pushSecret: NATIVE_PUSH_SECRET },
+    ));
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);
       server.listen(port, host, () => { server.off('error', reject); resolve(); });
     });
     console.info('[Mobile] Listening on http://' + host + ':' + port);
-    const timer = setInterval(() => void refresh('scheduled'), 15 * 60 * 1000);
-    void refresh('scheduled');
+    const timer = setInterval(() => void schedule.refresh('scheduled'), 15 * 60 * 1000);
+    void schedule.refresh('scheduled');
 
     function stop() {
       clearInterval(timer);
-      server.close(() => { void delivery.finally(() => store.close()); });
+      server.close(() => { void schedule.waitForDelivery().finally(() => store.close()); });
     }
     process.once('SIGINT', stop);
     process.once('SIGTERM', stop);

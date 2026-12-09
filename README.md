@@ -22,7 +22,7 @@ Use Node.js 24 with npm. Run `npm ci` once from the repository root, `npm run bu
 2. Run `npm start` in one terminal for Telegram. It uses `BOT_TOKEN` and the existing `label-state.json`.
 3. Run `npm run start:mobile-api` in another terminal. It uses `DATABASE_URL` and serves the built PWA and API at `http://127.0.0.1:8080`. The public web schedule is at `/web/`. See the [mobile setup](apps/mobile/README.md) for Web Push and hosting.
 
-If both run, set `TELEGRAM_SCHEDULE_URL=http://127.0.0.1:8080` or the mobile backend’s HTTPS origin in the Telegram environment. The mobile backend then owns requests to Lvivoblenergo and shares one 10-minute cooldown across mobile and Telegram. Without this setting the standalone bot fetches schedules directly and keeps its own cache in memory.
+If both run, set `TELEGRAM_SCHEDULE_URL=http://127.0.0.1:8080` or the mobile backend’s HTTPS origin in the Telegram environment. Bot checks can then trigger Web Push for the PWA through the mobile backend. Both services share one 10-minute cooldown for requests to Lvivoblenergo. Without this setting the standalone bot fetches schedules directly and keeps its own cache in memory.
 
 The mobile backend stores a device profile, its selected groups, and its optional Web Push subscription in Neon. Users can set an optional display name in the **Профіль** screen. Each installation uses a random token stored in its browser or PWA, and the server stores a hash of that token. Clearing site data or changing origins creates a new installation identity.
 

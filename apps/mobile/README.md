@@ -4,11 +4,10 @@ The app displays today's and tomorrow's schedules and can show the last cached s
 
 ## Run locally
 
-Run the commands below from the repository root.
+Run this command from the repository root.
 
 ```sh
-npm run build
-npm run start:mobile-api
+npm run start:chrome
 ```
 
 Set `DATABASE_URL` in the root `.env` or `.env.local`. Open `http://127.0.0.1:8080` to use the built app with its service worker. For UI development, run `npm run dev:mobile` in a separate terminal. Its API proxy uses port 8080. The Angular development build leaves the service worker disabled.
@@ -26,6 +25,16 @@ VAPID_PRIVATE_KEY=YOUR_PRIVATE_KEY
 ```
 
 The server creates `mobile_devices`, `mobile_device_groups`, and `mobile_push_subscriptions` in PostgreSQL. It sends an alert when a selected schedule changes or tomorrow's schedule appears. The first start copies anonymous subscriptions from the previous PWA. Reuse the same public origin and VAPID key pair to keep existing browser installations connected.
+
+## Trigger Web Push from Telegram
+
+Set `TELEGRAM_SCHEDULE_URL` in the standalone Telegram bot environment to the mobile API origin. Locally this is `http://127.0.0.1:8080`. On separate hosts, use the mobile API's HTTPS origin. Run the bot and the mobile API as separate processes.
+
+Scheduled bot checks and `/check` use the shared schedule API. The mobile backend sends Web Push through the VAPID keys above when a check finds a change for a subscribed group. Scheduled checks also run when only PWA users are subscribed. The mobile API can continue checking schedules on its own when Telegram is offline.
+
+On the phone, select your groups and tap **Увімкнути сповіщення** in **Сповіщення**. Allow the browser or system permission prompt. When a push arrives, tap it to open the schedule that triggered it.
+
+## Hosting
 
 The server uses `DATABASE_URL` for application queries and `DATABASE_URL_UNPOOLED` for schema setup when provided. Exported environment variables take precedence, followed by `.env.local` and `.env`. On Render, use `node apps/mobile-server/dist/index.js` as the start command and set `PWA_HOST=0.0.0.0`. The mobile backend uses Render’s `PORT`.
 

@@ -31,7 +31,27 @@ npm run sync --workspace @poweron/native
 
 ### Android
 
-Put `google-services.json` in `apps/native/android/app/`. Run `npm run open:android --workspace @poweron/native` to build and run the app in Android Studio. Use a Google Play-enabled Android device or emulator to test Firebase delivery.
+From the repository root, run `npm run run:android` to build, sync, and install the app on a connected phone or emulator. Use `npm run run:android -- --list` to list targets. You can also open the project in Android Studio with `npm run open:android --workspace @poweron/native`.
+
+For native push, put `google-services.json` in `apps/native/android/app/`. Use a Google Play-enabled Android device or emulator to test Firebase delivery.
+
+### Android live reload
+
+Keep the [mobile API](../mobile/README.md#run-locally) running on port 8080. From the repository root, start the Angular dev server in one terminal and leave it running.
+
+```sh
+npm run dev:android
+```
+
+In another terminal, install the live-reload build on a USB-connected phone or an Android emulator.
+
+```sh
+npm run run:android:live
+```
+
+Capacitor forwards port 4203 over ADB. The app reloads when Angular source files change, and the dev server proxies API requests to the local backend. For Chrome UI editing, use `npm run dev:mobile` and open `http://localhost:4200`.
+
+Rerun the Android install command after changing native plugins or Android settings. Use `npm run run:android` to return to a packaged build.
 
 ### iOS
 

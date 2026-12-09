@@ -2,7 +2,10 @@
 const { once } = require('node:events');
 const { createServer } = require('node:http');
 const test = require('node:test');
+const { comparePushSchedule } = require('@poweron/shared/push');
+const { createRemoteScheduleFeed, createScheduleFeed, kyivDate, REFRESH_INTERVAL_MS } = require('@poweron/shared/schedule');
 const { createMobileHandler } = require('../dist/http');
+const { createMobileSchedule } = require('../dist/schedule');
 
 test('mobile API keeps device preferences private and separate from push subscriptions', async (t) => {
   const profiles = new Map();
@@ -64,4 +67,68 @@ test('mobile API keeps device preferences private and separate from push subscri
   assert.deepEqual(await (await request('/api/device', 'GET', token)).json(),
     { name: 'Test', groups: ['5.2'], notificationsEnabled: false });
   assert.equal((await request('/api/auth/sign-in/social', 'POST', undefined, {})).status, 404);
+});
+
+test('Telegram schedule requests reach the PWA publisher and share its delivery queue', async (t) => {
+  // Keep the fixture's cooldown in the past for the bot while controlling time in the mobile API.
+  const day = new Date();
+  day.setUTCDate(day.getUTCDate() - 2);
+  const start = day.setUTCHours(12, 0, 0, 0);
+  let now = start;
+  let groups = { '1.1': '10:00', '2.1': '12:00' };
+  let upstreamUnavailable = false;
+  let upstreamRequests = 0;
+  const feed = createScheduleFeed(async () => {
+    upstreamRequests++;
+    if (upstreamUnavailable) throw new Error('Upstream unavailable');
+    return { fetchedAt: now, today: { date: kyivDate(now), headers: [], imageUrl: '', groups } };
+  }, () => now, () => {});
+  let saved;
+  let baseline;
+  const published = [];
+  const webAlerts = [];
+  const schedule = createMobileSchedule(feed, {
+    async saveSchedule(snapshot) { saved = snapshot; },
+    async publish(snapshot) {
+      assert.equal(saved, snapshot);
+      published.push(snapshot.fetchedAt);
+      const change = comparePushSchedule(snapshot, ['1.1'], baseline);
+      baseline = change.baseline;
+      webAlerts.push(...change.changes);
+    },
+  });
+  const server = createServer(createMobileHandler('.', {
+    read: schedule.read, refresh: () => schedule.refresh('manual'),
+  }, {}));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  const bot = createRemoteScheduleFeed('http://127.0.0.1:' + server.address().port);
+
+  await bot.refresh();
+  await schedule.waitForDelivery();
+  assert.deepEqual(published, [start]);
+  assert.deepEqual(webAlerts, []);
+
+  now += REFRESH_INTERVAL_MS;
+  groups = { ...groups, '2.1': '14:00' };
+  await bot.refresh();
+  await schedule.waitForDelivery();
+  assert.deepEqual(webAlerts, []);
+
+  now += REFRESH_INTERVAL_MS;
+  groups = { ...groups, '1.1': '11:00' };
+  await Promise.all([bot.refresh(), schedule.refresh('scheduled')]);
+  await bot.refresh();
+  await schedule.waitForDelivery();
+  assert.deepEqual(published, [start, start + REFRESH_INTERVAL_MS, now]);
+  assert.deepEqual(webAlerts.map(({ date }) => date), [kyivDate(now)]);
+  assert.equal(upstreamRequests, 3);
+
+  now += REFRESH_INTERVAL_MS;
+  upstreamUnavailable = true;
+  assert.ok((await bot.refresh()).error);
+  await schedule.waitForDelivery();
+  assert.equal(published.length, 3);
+  assert.equal(webAlerts.length, 1);
 });

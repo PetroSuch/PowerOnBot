@@ -1,9 +1,11 @@
+import { isDevMode } from '@angular/core';
 import { App } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { FirebaseMessaging } from '@capacitor-firebase/messaging';
 import type { NativePlatform } from '../../mobile/src/platform.types';
 
-const config = fetch('/poweron-native.json').then(async (response) => {
+// The Angular dev server proxies API requests to the local mobile backend.
+const config = isDevMode() ? Promise.resolve('') : fetch('/poweron-native.json').then(async (response) => {
   if (!response.ok) return null;
   const value = await response.json() as { apiOrigin: string | null };
   return value.apiOrigin;
@@ -28,7 +30,7 @@ async function waitForApns() {
 export const nativePlatform: NativePlatform | undefined = {
   async request(path, init) {
     const origin = await config;
-    if (!origin) throw new Error('NATIVE_API_ORIGIN is required');
+    if (origin === null) throw new Error('NATIVE_API_ORIGIN is required');
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15_000);
     try {

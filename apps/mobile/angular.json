@@ -49,6 +49,7 @@
             },
             "development": {
               "optimization": false,
+              "outputHashing": "none",
               "extractLicenses": false,
               "sourceMap": true
             },
@@ -75,6 +76,9 @@
             },
             "development": {
               "buildTarget": "poweron-mobile:build:development"
+            },
+            "native": {
+              "buildTarget": "poweron-mobile:build:native,development"
             }
           },
           "defaultConfiguration": "development"

@@ -153,16 +153,18 @@ export async function openMobileStore(options: DatabaseOptions, vapid?: PushConf
     `);
     for (let index = 0; index < rows.length; index += 10) {
       await Promise.all(rows.slice(index, index + 10).map(async (device) => {
-        const { baseline, alerts } = comparePushSchedule(snapshot, device.groups, device.baseline);
-        if (!alerts.length && (device.baseline.today || !baseline.today)) return;
-        if (alerts.length) {
+        const { baseline, changes } = comparePushSchedule(snapshot, device.groups, device.baseline);
+        if (!changes.length && (device.baseline.today || !baseline.today)) return;
+        if (changes.length) {
           try {
+            const alerts = changes.map(({ title }) => title);
+            const scheduleUrl = '/?schedule=' + encodeURIComponent(changes[0].date);
             await webPush.sendNotification(device.subscription, JSON.stringify({
               notification: {
                 title: 'PowerOn · Графік відключень',
                 body: `${alerts.join('. ')}. Групи ${device.groups.join(', ')}.`,
                 icon: '/icons/icon-192.png',
-                data: { onActionClick: { default: { operation: 'navigateLastFocusedOrOpen', url: '/' } } },
+                data: { onActionClick: { default: { operation: 'navigateLastFocusedOrOpen', url: scheduleUrl } } },
               },
             }), { vapidDetails: vapid, TTL: 1800, timeout: 5000 });
           } catch (error) {

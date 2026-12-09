@@ -31,6 +31,10 @@ function tomorrowInKyiv(at: number): string {
   return calendar.format(Date.parse(calendar.format(at) + 'T12:00:00Z') + 24 * 60 * 60 * 1000);
 }
 
+function scheduleTab(date: string | null): ScheduleTab {
+  return date === tomorrowInKyiv(Date.now()) ? 'tomorrow' : 'today';
+}
+
 function savedGroups(): string[] {
   try {
     const groups: unknown = JSON.parse(localStorage.getItem(groupsKey) ?? '[]');
@@ -61,7 +65,7 @@ function deviceToken(): string {
 export class App {
   private readonly swPush = inject(SwPush);
   protected readonly view = signal<View>('schedule');
-  protected readonly selectedDay = signal<ScheduleTab>('today');
+  protected readonly selectedDay = signal(scheduleTab(new URLSearchParams(location.search).get('schedule')));
   protected readonly possibleGroups = POSSIBLE_GROUPS;
   protected readonly groups = signal(savedGroups());
   protected readonly response = signal(savedSchedule());
@@ -110,7 +114,7 @@ export class App {
     const timer = setInterval(() => this.clock.set(Date.now()), 1000);
     const stopListening = nativePlatform?.listen({
       opened: (date) => {
-        this.selectedDay.set(date === tomorrowInKyiv(Date.now()) ? 'tomorrow' : 'today');
+        this.selectedDay.set(scheduleTab(date));
         this.view.set('schedule');
         window.scrollTo(0, 0);
         void this.load();

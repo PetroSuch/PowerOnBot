@@ -248,13 +248,14 @@ async function ensureUser(chatId: string): Promise<UserState> {
 }
 
 const combinedMode = process.argv.includes('--combined');
+const mobileScheduleUrl = combinedMode ? undefined : process.env.TELEGRAM_SCHEDULE_URL;
 const nativePushSecret = process.env.NATIVE_PUSH_SECRET;
-const nativePublishUrl = !combinedMode && process.env.TELEGRAM_SCHEDULE_URL && nativePushSecret
-  ? new URL('/internal/native-push/publish', process.env.TELEGRAM_SCHEDULE_URL)
+const nativePublishUrl = mobileScheduleUrl && nativePushSecret
+  ? new URL('/internal/native-push/publish', mobileScheduleUrl)
   : undefined;
 const localScheduleFeed = createScheduleFeed();
-const scheduleFeed = !combinedMode && process.env.TELEGRAM_SCHEDULE_URL
-  ? createRemoteScheduleFeed(process.env.TELEGRAM_SCHEDULE_URL)
+const scheduleFeed = mobileScheduleUrl
+  ? createRemoteScheduleFeed(mobileScheduleUrl)
   : localScheduleFeed;
 let lastAppliedSnapshot: ScheduleSnapshot | undefined;
 let pwaServer: Awaited<ReturnType<typeof startPwaServer>> | undefined;
@@ -478,7 +479,8 @@ async function checkCommand(ctx: ChatContext): Promise<void> {
 
 async function checkAllWatchingChats(): Promise<void> {
   const chatCount = Object.values(state.users).filter((user) => user.watching && (accounts || user.groups?.length)).length;
-  if (!chatCount && !pwaServer && !nativePublishUrl) return;
+  // The shared API can have browser subscribers even when Telegram has no watched chats.
+  if (!chatCount && !pwaServer && !mobileScheduleUrl) return;
   console.info(`[LOE] Scheduled check for ${chatCount} subscribed chats`);
   await refreshSchedules('scheduled');
 }
