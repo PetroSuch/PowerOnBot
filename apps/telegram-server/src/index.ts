@@ -248,6 +248,10 @@ async function ensureUser(chatId: string): Promise<UserState> {
 }
 
 const combinedMode = process.argv.includes('--combined');
+const nativePushSecret = process.env.NATIVE_PUSH_SECRET;
+const nativePublishUrl = !combinedMode && process.env.TELEGRAM_SCHEDULE_URL && nativePushSecret
+  ? new URL('/internal/native-push/publish', process.env.TELEGRAM_SCHEDULE_URL)
+  : undefined;
 const localScheduleFeed = createScheduleFeed();
 const scheduleFeed = !combinedMode && process.env.TELEGRAM_SCHEDULE_URL
   ? createRemoteScheduleFeed(process.env.TELEGRAM_SCHEDULE_URL)
@@ -362,8 +366,25 @@ async function notifyChat(chatId: string, user: UserState, groups: string[], sna
 
 async function refreshSchedules(trigger: 'scheduled' | 'manual') {
   const result = await scheduleFeed.refresh(trigger);
-  await applySchedule(result);
+  // Always give native delivery a chance to retry, even when Telegram already handled this snapshot.
+  await Promise.all([applySchedule(result), publishNativeSchedule(result)]);
   return result;
+}
+
+async function publishNativeSchedule({ snapshot, error }: ReturnType<typeof scheduleFeed.read>) {
+  if (!nativePublishUrl || !snapshot || error) return;
+  try {
+    const response = await fetch(nativePublishUrl, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + nativePushSecret, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fetchedAt: snapshot.fetchedAt }),
+      redirect: 'error',
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) console.error('[Native Push] Schedule publish failed with HTTP ' + response.status);
+  } catch {
+    console.error('[Native Push] Could not reach the mobile publisher');
+  }
 }
 
 async function applySchedule(result: ReturnType<typeof scheduleFeed.read>) {
@@ -457,7 +478,7 @@ async function checkCommand(ctx: ChatContext): Promise<void> {
 
 async function checkAllWatchingChats(): Promise<void> {
   const chatCount = Object.values(state.users).filter((user) => user.watching && (accounts || user.groups?.length)).length;
-  if (!chatCount && !pwaServer) return;
+  if (!chatCount && !pwaServer && !nativePublishUrl) return;
   console.info(`[LOE] Scheduled check for ${chatCount} subscribed chats`);
   await refreshSchedules('scheduled');
 }

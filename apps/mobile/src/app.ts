@@ -2,10 +2,13 @@ import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { SwPush } from '@angular/service-worker';
 import { firstValueFrom } from 'rxjs';
 import { POSSIBLE_GROUPS, type MobileDevice, type ScheduleResponse } from '@poweron/shared';
+import { nativePlatform } from './platform';
+import type { ScheduleTab } from './platform.types';
 
 const groupsKey = 'poweron.groups';
 const deviceKey = 'poweron.device';
 const nameKey = 'poweron.deviceName';
+const scheduleKey = 'poweron.schedule';
 const timeFormat = new Intl.DateTimeFormat('uk-UA', {
   timeZone: 'Europe/Kyiv', dateStyle: 'short', timeStyle: 'short',
 });
@@ -13,6 +16,20 @@ const calendar = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit',
 });
 type View = 'schedule' | 'groups' | 'notifications' | 'profile';
+
+function savedSchedule(): ScheduleResponse | null {
+  if (!nativePlatform) return null;
+  try {
+    const value = JSON.parse(localStorage.getItem(scheduleKey) ?? 'null') as ScheduleResponse | null;
+    return typeof value?.snapshot?.fetchedAt === 'number' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function tomorrowInKyiv(at: number): string {
+  return calendar.format(Date.parse(calendar.format(at) + 'T12:00:00Z') + 24 * 60 * 60 * 1000);
+}
 
 function savedGroups(): string[] {
   try {
@@ -44,18 +61,20 @@ function deviceToken(): string {
 export class App {
   private readonly swPush = inject(SwPush);
   protected readonly view = signal<View>('schedule');
-  protected readonly selectedDay = signal<'today' | 'tomorrow'>('today');
+  protected readonly selectedDay = signal<ScheduleTab>('today');
   protected readonly possibleGroups = POSSIBLE_GROUPS;
   protected readonly groups = signal(savedGroups());
-  protected readonly response = signal<ScheduleResponse | null>(null);
+  protected readonly response = signal(savedSchedule());
   protected readonly loading = signal(false);
   protected readonly changingPush = signal(false);
   protected readonly scheduleError = signal('');
   protected readonly groupError = signal('');
   protected readonly pushMessage = signal('');
-  protected readonly publicKey = signal<string | null>(null);
-  protected readonly pushAvailable = this.swPush.isEnabled && typeof Notification !== 'undefined'
-    && typeof PushManager !== 'undefined';
+  private readonly publicKey = signal<string | null>(null);
+  private readonly nativePushReady = signal(false);
+  protected readonly pushReady = computed(() => nativePlatform ? this.nativePushReady() : !!this.publicKey());
+  protected readonly pushAvailable = !!nativePlatform || (this.swPush.isEnabled && typeof Notification !== 'undefined'
+    && typeof PushManager !== 'undefined');
   protected readonly isAppleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent)
     || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   private readonly token = deviceToken();
@@ -67,10 +86,9 @@ export class App {
     const snapshot = this.response()?.snapshot;
     const now = this.clock();
     const today = calendar.format(now);
-    const tomorrow = calendar.format(Date.parse(`${today}T12:00:00Z`) + 24 * 60 * 60 * 1000);
     const isToday = this.selectedDay() === 'today';
     const day = isToday ? snapshot?.today : snapshot?.tomorrow;
-    return { day, stale: !!day && day.date !== (isToday ? today : tomorrow) };
+    return { day, stale: !!day && day.date !== (isToday ? today : tomorrowInKyiv(now)) };
   });
   protected readonly updated = computed(() => {
     const at = this.response()?.snapshot?.fetchedAt;
@@ -90,12 +108,33 @@ export class App {
 
   constructor() {
     const timer = setInterval(() => this.clock.set(Date.now()), 1000);
-    inject(DestroyRef).onDestroy(() => clearInterval(timer));
+    const stopListening = nativePlatform?.listen({
+      opened: (date) => {
+        this.selectedDay.set(date === tomorrowInKyiv(Date.now()) ? 'tomorrow' : 'today');
+        this.view.set('schedule');
+        window.scrollTo(0, 0);
+        void this.load();
+      },
+      received: () => void this.load(),
+      tokenChanged: (token) => this.syncNativePush(token),
+      resumed: () => {
+        this.clock.set(Date.now());
+        void this.load();
+        this.syncNativePush();
+      },
+    });
+    inject(DestroyRef).onDestroy(() => {
+      clearInterval(timer);
+      stopListening?.();
+    });
     void this.load();
     this.changingPush.set(true);
     void this.loadDevice()
       .catch(() => this.profileMessage.set('???????????? ???????? ????????? ??????????.'))
-      .finally(() => this.changingPush.set(false));
+      .finally(() => {
+        this.changingPush.set(false);
+        this.syncNativePush();
+      });
     void this.loadPushConfig();
   }
 
@@ -111,10 +150,13 @@ export class App {
 
   private async loadPushConfig() {
     try {
-      const response = await fetch('/api/push/config', { signal: AbortSignal.timeout(8000) });
+      const response = await this.request(nativePlatform ? '/api/native/push/config' : '/api/push/config', {
+        signal: nativePlatform ? undefined : AbortSignal.timeout(8000),
+      });
       if (!response.ok) throw new Error('Push setup unavailable');
-      const config = await response.json() as { publicKey: string | null };
-      this.publicKey.set(config.publicKey);
+      const config = await response.json() as { publicKey?: string | null; available?: boolean };
+      this.publicKey.set(config.publicKey ?? null);
+      this.nativePushReady.set(config.available === true);
     } catch {
       this.pushMessage.set('???????????? ????????? ????????? ??????????.');
     }
@@ -129,13 +171,32 @@ export class App {
     else localStorage.removeItem(nameKey);
   }
 
+  private request(path: string, init?: RequestInit) {
+    return nativePlatform ? nativePlatform.request(path, init) : fetch(path, init);
+  }
+
   private deviceRequest(path: string, method = 'GET', body?: unknown) {
     const headers = new Headers({ Authorization: 'Bearer ' + this.token });
     if (body !== undefined) headers.set('Content-Type', 'application/json');
-    return fetch(path, {
+    return this.request(nativePlatform ? '/api/native' + path.slice('/api'.length) : path, {
       method, headers, body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(8000),
+      signal: nativePlatform ? undefined : AbortSignal.timeout(8000),
     });
+  }
+
+  private async setNativePush(token?: string) {
+    const response = await this.deviceRequest('/api/push/subscription', token ? 'PUT' : 'DELETE', token ? { token } : undefined);
+    if (!response.ok) throw new Error('Native push registration failed');
+    this.pushEnabled.set(!!token);
+  }
+
+  private syncNativePush(token?: string) {
+    if (!nativePlatform || !this.pushEnabled() || this.changingPush()) return;
+    this.changingPush.set(true);
+    const current = token ? Promise.resolve(token) : nativePlatform.token(false);
+    void current.then((value) => this.setNativePush(value))
+      .catch(() => this.pushMessage.set('Не вдалося оновити сповіщення. Спробуйте ще раз.'))
+      .finally(() => this.changingPush.set(false));
   }
 
   private async saveDevice(groups: string[], name: string | null) {
@@ -163,11 +224,15 @@ export class App {
     this.loading.set(true);
     this.scheduleError.set('');
     try {
-      const response = await fetch(refresh ? '/api/schedule/refresh' : '/api/schedule', refresh
+      const response = await this.request(refresh ? '/api/schedule/refresh' : '/api/schedule', refresh
         ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }
         : undefined);
       if (!response.ok) throw new Error('Schedule request failed');
-      this.response.set(await response.json() as ScheduleResponse);
+      const data = await response.json() as ScheduleResponse;
+      if (!nativePlatform || data.snapshot || !this.response()?.snapshot) this.response.set(data);
+      if (nativePlatform && data.snapshot) {
+        try { localStorage.setItem(scheduleKey, JSON.stringify(data)); } catch { /* Keep showing the live schedule. */ }
+      }
     } catch {
       this.scheduleError.set('Сервер графіків недоступний. Спробуйте ще раз, коли буде з’єднання.');
     } finally {
@@ -194,12 +259,19 @@ export class App {
     if (this.changingPush()) return;
     const enabled = this.pushEnabled();
     const key = this.publicKey();
-    if (!enabled && (!key || !this.pushAvailable || !this.groups().length)) return;
+    if (!enabled && (!this.pushReady() || !this.pushAvailable || !this.groups().length)) return;
     this.changingPush.set(true);
     this.pushMessage.set('');
     let created: PushSubscription | undefined;
     try {
-      if (enabled) {
+      if (nativePlatform) {
+        const token = enabled ? undefined : await nativePlatform.token(true);
+        if (!enabled && !token) {
+          this.pushMessage.set('Дозвольте сповіщення в налаштуваннях пристрою.');
+          return;
+        }
+        await this.setNativePush(token);
+      } else if (enabled) {
         const response = await this.deviceRequest('/api/push/subscription', 'DELETE');
         if (!response.ok) throw new Error('Push unsubscribe failed');
         this.pushEnabled.set(false);

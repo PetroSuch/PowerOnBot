@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@poweron/shared": "*",
+    "firebase-admin": "^13.0.0",
     "pg": "^8.23.1",
     "web-push": "^4.0.0"
   },

@@ -1,0 +1,8 @@
+{
+  "appId": "ua.poweron.app",
+  "appName": "PowerOn",
+  "webDir": "dist/browser",
+  "plugins": {
+    "FirebaseMessaging": { "presentationOptions": ["alert", "badge", "sound"] }
+  }
+}

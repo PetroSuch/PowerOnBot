@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">PowerOn</string>
+    <string name="title_activity_main">PowerOn</string>
+    <string name="package_name">ua.poweron.app</string>
+    <string name="custom_url_scheme">ua.poweron.app</string>
+</resources>

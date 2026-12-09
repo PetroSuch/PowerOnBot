@@ -15,12 +15,17 @@ export function comparePushSchedule(snapshot: ScheduleSnapshot, groups: string[]
   const tomorrow = selectedDay(snapshot.tomorrow, kyivDate(snapshot.fetchedAt, 1), groups);
   const changed = (current: DayBaseline, old: DayBaseline) =>
     current.date !== old.date || groups.some((group) => current.groups[group] !== old.groups[group]);
-  const alerts: string[] = [];
-  if (today && previous.today && changed(today, previous.today)) alerts.push('Оновився графік на сьогодні');
-  if (tomorrow && (!previous.tomorrow || changed(tomorrow, previous.tomorrow))) alerts.push('Оновився графік на завтра');
+  const changes: { day: 'today' | 'tomorrow'; date: string; title: string }[] = [];
+  if (today && previous.today && changed(today, previous.today)) {
+    changes.push({ day: 'today', date: today.date, title: 'Оновився графік на сьогодні' });
+  }
+  if (tomorrow && (!previous.tomorrow || changed(tomorrow, previous.tomorrow))) {
+    changes.push({ day: 'tomorrow', date: tomorrow.date, title: 'Оновився графік на завтра' });
+  }
   return {
     baseline: { today: today ?? previous.today, tomorrow: tomorrow ?? previous.tomorrow },
-    alerts,
+    alerts: changes.map(({ title }) => title),
+    changes,
   };
 }
 

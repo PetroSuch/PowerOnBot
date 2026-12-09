@@ -7,6 +7,7 @@ The repository uses npm workspaces and a single root `package-lock.json`.
 | Workspace | Purpose | Run from the repository root |
 | --- | --- | --- |
 | `apps/mobile` | Angular PWA with group selection, outage schedules, and Web Push | `npm run dev:mobile` on port 4200 |
+| `apps/native` | Capacitor Android and iOS app built from the Angular mobile UI | [Native app setup](apps/native/README.md) |
 | `apps/mobile-server` | Mobile HTTP API, device profiles, schedule cache, and Web Push | `npm run start:mobile-api` on port 8080 after building |
 | `apps/web` | Angular web app for the shared outage schedule | `npm run dev:web` on port 4201 |
 | `apps/admin` | Angular admin panel for Telegram and Web Push subscriptions | `npm run dev:admin` on port 4202 |

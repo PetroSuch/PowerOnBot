@@ -8,7 +8,8 @@
     "apps/mobile-server",
     "apps/mobile",
     "apps/web",
-    "apps/admin"
+    "apps/admin",
+    "apps/native"
   ],
   "engines": {
     "node": "^20.19.0 || ^22.12.0 || >=24.0.0"

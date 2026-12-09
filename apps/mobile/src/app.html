@@ -95,7 +95,7 @@
       <h1 class="page-title" id="notifications-title">Сповіщення</h1>
       <section class="surface settings">
         <h2>Зміни графіка</h2>
-        @if (pushEnabled() && publicKey() && pushAvailable) {
+        @if (pushEnabled() && pushReady() && pushAvailable) {
           @if (groups().length) {
             <p>Увімкнено для груп {{ groups().join(', ') }}.</p>
           } @else {
@@ -106,7 +106,7 @@
           <p>На iPhone додайте PowerOn на домашній екран і відкрийте його звідти.</p>
         } @else if (!pushAvailable) {
           <p>У цьому режимі сповіщення недоступні.</p>
-        } @else if (!publicKey()) {
+        } @else if (!pushReady()) {
           <p>Сповіщення поки недоступні.</p>
         } @else if (!groups().length) {
           <p>Оберіть групи для сповіщень.</p>
@@ -114,7 +114,7 @@
         } @else {
           <p>Отримуйте сповіщення, коли графік для ваших груп зміниться.</p>
         }
-        @if (pushEnabled() || (publicKey() && pushAvailable && groups().length)) {
+        @if (pushEnabled() || (pushReady() && pushAvailable && groups().length)) {
           <button class="primary" type="button" [disabled]="changingPush()" (click)="togglePush()">
             {{ pushEnabled() ? 'Вимкнути сповіщення' : 'Увімкнути сповіщення' }}
           </button>

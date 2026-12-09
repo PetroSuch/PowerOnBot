@@ -51,6 +51,17 @@
               "optimization": false,
               "extractLicenses": false,
               "sourceMap": true
+            },
+            "native": {
+              "outputPath": "../native/dist",
+              "outputHashing": "all",
+              "fileReplacements": [
+                { "replace": "src/platform.ts", "with": "../native/src/platform.ts" }
+              ],
+              "assets": [
+                { "glob": "**/*", "input": "public/icons", "output": "icons" },
+                { "glob": "manifest.webmanifest", "input": "public" }
+              ]
             }
           },
           "defaultConfiguration": "production"
